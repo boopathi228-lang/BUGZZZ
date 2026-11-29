@@ -1,0 +1,240 @@
+"""
+PROJECT : HOSPITAL MANAGEMENT
+NAME    : PATIENT OPERATION
+CONCEPT : ABSTRACTION (abstract base class + concrete operations)
+
+Structure
+---------
+Patient              -> data class (stores patient information)
+PatientOperation     -> ABSTRACT class (defines WHAT every operation must do)
+AdmitPatient         -> concrete operation
+AssignDoctor         -> concrete operation
+AddTreatment         -> concrete operation
+GenerateBill         -> concrete operation
+DischargePatient     -> concrete operation
+Hospital             -> stores patients, runs operations
+main()               -> menu-driven program
+"""
+
+from abc import ABC, abstractmethod
+from datetime import datetime
+
+
+# --------------------------------------------------------------------
+# Data class
+# --------------------------------------------------------------------
+class Patient:
+    def __init__(self, patient_id, name, age, disease):
+        self.patient_id = patient_id
+        self.name = name
+        self.age = age
+        self.disease = disease
+        self.doctor = None
+        self.treatments = []          # list of (treatment name, cost)
+        self.status = "Admitted"
+        self.admit_date = datetime.now()
+        self.discharge_date = None
+
+    def total_cost(self):
+        return sum(cost for _, cost in self.treatments)
+
+    def __str__(self):
+        return (f"ID: {self.patient_id} | Name: {self.name} | Age: {self.age} | "
+                f"Disease: {self.disease} | Doctor: {self.doctor or 'Not assigned'} | "
+                f"Status: {self.status}")
+
+
+# --------------------------------------------------------------------
+# ABSTRACTION: abstract class - hides HOW, defines WHAT
+# --------------------------------------------------------------------
+class PatientOperation(ABC):
+    def __init__(self, hospital):
+        self.hospital = hospital
+
+    @abstractmethod
+    def title(self):
+        """Name of the operation."""
+
+    @abstractmethod
+    def execute(self):
+        """Actual work done by the operation."""
+
+    # Common (template) method - same for all operations
+    def run(self):
+        print(f"\n===== {self.title()} =====")
+        try:
+            self.execute()
+        except ValueError:
+            print("Invalid input. Please enter correct values.")
+
+    # Helper shared by child classes
+    def get_patient(self):
+        pid = int(input("Enter Patient ID: "))
+        patient = self.hospital.patients.get(pid)
+        if patient is None:
+            print("Patient not found.")
+        return patient
+
+
+# --------------------------------------------------------------------
+# Concrete operations
+# --------------------------------------------------------------------
+class AdmitPatient(PatientOperation):
+    def title(self):
+        return "ADMIT PATIENT"
+
+    def execute(self):
+        name = input("Patient name: ").strip()
+        age = int(input("Age: "))
+        disease = input("Disease / Problem: ").strip()
+        patient = self.hospital.add_patient(name, age, disease)
+        print(f"Patient admitted successfully. Patient ID = {patient.patient_id}")
+
+
+class AssignDoctor(PatientOperation):
+    def title(self):
+        return "ASSIGN DOCTOR"
+
+    def execute(self):
+        patient = self.get_patient()
+        if not patient:
+            return
+        if patient.status != "Admitted":
+            print("Patient is already discharged.")
+            return
+        print("Available doctors:")
+        for i, doc in enumerate(self.hospital.doctors, 1):
+            print(f"  {i}. {doc}")
+        choice = int(input("Choose doctor number: "))
+        if 1 <= choice <= len(self.hospital.doctors):
+            patient.doctor = self.hospital.doctors[choice - 1]
+            print(f"{patient.doctor} assigned to {patient.name}.")
+        else:
+            print("Invalid doctor number.")
+
+
+class AddTreatment(PatientOperation):
+    def title(self):
+        return "ADD TREATMENT"
+
+    def execute(self):
+        patient = self.get_patient()
+        if not patient:
+            return
+        if patient.status != "Admitted":
+            print("Patient is already discharged.")
+            return
+        name = input("Treatment name: ").strip()
+        cost = float(input("Treatment cost: "))
+        patient.treatments.append((name, cost))
+        print("Treatment added.")
+
+
+class GenerateBill(PatientOperation):
+    ROOM_CHARGE_PER_DAY = 1000.0
+
+    def title(self):
+        return "GENERATE BILL"
+
+    def execute(self):
+        patient = self.get_patient()
+        if not patient:
+            return
+        end = patient.discharge_date or datetime.now()
+        days = max(1, (end - patient.admit_date).days + 1)
+        room = days * self.ROOM_CHARGE_PER_DAY
+        print(f"Patient : {patient.name} (ID {patient.patient_id})")
+        print(f"Doctor  : {patient.doctor or 'Not assigned'}")
+        print("-" * 36)
+        for name, cost in patient.treatments:
+            print(f"{name:<22} {cost:>10.2f}")
+        print(f"{'Room (' + str(days) + ' day/s)':<22} {room:>10.2f}")
+        print("-" * 36)
+        print(f"{'TOTAL':<22} {patient.total_cost() + room:>10.2f}")
+
+
+class DischargePatient(PatientOperation):
+    def title(self):
+        return "DISCHARGE PATIENT"
+
+    def execute(self):
+        patient = self.get_patient()
+        if not patient:
+            return
+        if patient.status == "Discharged":
+            print("Patient already discharged.")
+            return
+        patient.status = "Discharged"
+        patient.discharge_date = datetime.now()
+        print(f"{patient.name} has been discharged.")
+
+
+class ViewPatients(PatientOperation):
+    def title(self):
+        return "VIEW ALL PATIENTS"
+
+    def execute(self):
+        if not self.hospital.patients:
+            print("No patients found.")
+            return
+        for patient in self.hospital.patients.values():
+            print(patient)
+
+
+# --------------------------------------------------------------------
+# Hospital: stores data and runs operations
+# --------------------------------------------------------------------
+class Hospital:
+    def __init__(self, name):
+        self.name = name
+        self.patients = {}
+        self.doctors = ["Dr. Sharma (General)", "Dr. Khan (Cardiology)",
+                        "Dr. Patel (Orthopedic)", "Dr. Rao (Pediatrics)"]
+        self._next_id = 1
+
+    def add_patient(self, name, age, disease):
+        patient = Patient(self._next_id, name, age, disease)
+        self.patients[self._next_id] = patient
+        self._next_id += 1
+        return patient
+
+
+# --------------------------------------------------------------------
+# Main program
+# --------------------------------------------------------------------
+def main():
+    hospital = Hospital("City Care Hospital")
+
+    # Menu maps to abstract type -> polymorphism in action
+    operations = {
+        "1": AdmitPatient(hospital),
+        "2": AssignDoctor(hospital),
+        "3": AddTreatment(hospital),
+        "4": GenerateBill(hospital),
+        "5": DischargePatient(hospital),
+        "6": ViewPatients(hospital),
+    }
+
+    while True:
+        print(f"\n######## {hospital.name.upper()} - PATIENT OPERATION ########")
+        print("1. Admit Patient")
+        print("2. Assign Doctor")
+        print("3. Add Treatment")
+        print("4. Generate Bill")
+        print("5. Discharge Patient")
+        print("6. View All Patients")
+        print("0. Exit")
+        choice = input("Enter choice: ").strip()
+
+        if choice == "0":
+            print("Thank you. Goodbye!")
+            break
+        operation = operations.get(choice)
+        if operation:
+            operation.run()
+        else:
+            print("Invalid choice. Try again.")
+
+
+if __name__ == "__main__":
+    main()
