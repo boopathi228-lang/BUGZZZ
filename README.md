@@ -1,2 +1,0 @@
-# BUGZZZ
-My Expenses idea 
